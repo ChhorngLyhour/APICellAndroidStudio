@@ -3,7 +3,6 @@ package com.example.soucecode
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
-import android.widget.GridLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -15,10 +14,8 @@ import com.example.soucecode.api.service.ApiService
 import com.example.soucecode.databinding.ActivityProfileBinding
 import com.squareup.picasso.Picasso
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.Dispatcher
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
@@ -26,6 +23,10 @@ class ProfileActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityProfileBinding
     private var name: String = "Ly Hour"
+    private var allPlaces = emptyList<Place>() // Store ALL activities from API
+    private var isGridView = false
+    private var selectedYear = 1
+    private lateinit var adapter: ActivityPlaceAdapter
 
     private val activityLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -45,12 +46,55 @@ class ProfileActivity : AppCompatActivity() {
         binding = ActivityProfileBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        setupClickListeners()
+        loadAndDisplayProfile()
+        loadAndDisplayActivityPlace()
+    }
+
+    private fun setupClickListeners() {
+        // Edit profile button
         binding.editPfBtn.setOnClickListener {
             openEditProfileActivity()
         }
 
-        loadAndDisplayProfile()
-        loadAndDisplayActivityPlace()
+        // Year filter chips
+        binding.chipYear1.setOnClickListener {
+            filterByYear(1)
+        }
+        binding.chipYear2.setOnClickListener {
+            filterByYear(2)
+        }
+        binding.chipYear3.setOnClickListener {
+            filterByYear(3)
+        }
+        binding.chipYear3b.setOnClickListener {
+            filterByYear(3)
+        }
+
+        // Toggle grid/list view
+        binding.toggleViewBtn.setOnClickListener {
+            isGridView = !isGridView
+            updateLayoutManager()
+             // Optional: Change icon based on current view
+            // binding.toggleViewBtn.setImageResource( 
+               //  if (isGridView) R.drawable.ic_list else R.drawable.ic_grid
+            // )
+        }
+    }
+
+    private fun filterByYear(year: Int) {
+        selectedYear = year
+        val filteredPlaces = allPlaces.filter { it.year == year }
+        adapter.dataSet = filteredPlaces
+    }
+
+    private fun updateLayoutManager() {
+        val layoutManager = if (isGridView) {
+            GridLayoutManager(this, 2)
+        } else {
+            LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false)
+        }
+        binding.activitiesRecyclerView.layoutManager = layoutManager
     }
 
     private fun openEditProfileActivity() {
@@ -60,7 +104,6 @@ class ProfileActivity : AppCompatActivity() {
     }
 
     private fun loadAndDisplayProfile() {
-
         val retrofit = Retrofit.Builder()
             .baseUrl("https://smlp-pub.s3.ap-southeast-1.amazonaws.com/")
             .addConverterFactory(GsonConverterFactory.create())
@@ -89,30 +132,44 @@ class ProfileActivity : AppCompatActivity() {
             }
         }
     }
-    private  fun loadAndDisplayActivityPlace(){
-        // Load from API
+
+    private fun loadAndDisplayActivityPlace() {
         val retrofit = Retrofit.Builder()
             .baseUrl("https://smlp-pub.s3.ap-southeast-1.amazonaws.com/")
             .addConverterFactory(GsonConverterFactory.create())
             .build()
 
         val apiService = retrofit.create(ApiService::class.java)
-        GlobalScope.launch {
-            val places = apiService.getActivityPlaces()
-            withContext(Dispatchers.Main){
 
-                displayPlaces(places)
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val places = apiService.getActivityPlaces()
+                allPlaces = places
+
+                withContext(Dispatchers.Main) {
+                    displayPlaces(places.filter { it.year == selectedYear })
+                }
+            } catch (e: Exception) {
+                Log.e("ProfileActivity", "Load activities error", e)
             }
         }
     }
-    private fun displayPlaces(place: List<Place>){
 
-        val adapter = ActivityPlaceAdapter()
-        adapter.dataSet = place
+    private fun displayPlaces(places: List<Place>) {
+        adapter = ActivityPlaceAdapter { place -> // Create adapter with click listener
+            // Handle item click - open detail activity
+            val intent = Intent(this, DetailActivity::class.java)
+            intent.putExtra("title", place.title)
+            intent.putExtra("date", place.date)
+            intent.putExtra("year", place.year)
+            intent.putExtra("imageUrl", place.imageUrl)
+            intent.putExtra("description", place.description)
+            startActivity(intent)
+        }
+
+        adapter.dataSet = places
         binding.activitiesRecyclerView.adapter = adapter
 
-        //val  layoutManager = LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false)
-        val layoutManager = GridLayoutManager(this, 2)
-        binding.activitiesRecyclerView.layoutManager = layoutManager
+        updateLayoutManager()
     }
 }
